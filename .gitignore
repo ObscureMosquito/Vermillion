@@ -1,0 +1,14 @@
+out/
+*.o
+*.dSYM/
+.DS_Store
+build/
+DerivedData/
+*.xcuserdatad
+.reference-spike/
+docs/
+kext/.git-local/
+loader/*.dylib
+libvrmhook/*.dylib
+vrmctl/vrmctl
+Vermillion.pkg

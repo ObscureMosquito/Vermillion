@@ -1,0 +1,80 @@
+#!/bin/sh
+
+LINK=/Library/Vermillion
+DIR=$LINK
+LABEL=com.skyglow.vermillion
+PLIST=/Library/LaunchDaemons/$LABEL.plist
+KEXT=/System/Library/Extensions/Vermillion.kext
+FILES="loader.dylib libvrmhook.dylib vrmctl uninstall.sh"
+
+fail() {
+    echo "Vermillion: $1"
+    rm -rf "$DIR"/*.new "$KEXT.new"
+
+    if [ -f "$PLIST" ]; then
+        launchctl load "$PLIST"
+    fi
+
+    exit 1
+}
+
+cd "${0%/*}/files" || fail "the files are missing."
+
+if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then
+    SYSTEM_ID=$(sysctl -n kern.apfsprebootuuid)
+
+    if [ -z "$SYSTEM_ID" ]; then
+        fail "could not tell which system this is."
+    fi
+
+    DIR=/System/Volumes/Preboot/Vermillion/$SYSTEM_ID
+fi
+
+launchctl remove "$LABEL" 2>/dev/null
+
+mkdir -p "$DIR/Tweaks" || fail "could not create $DIR."
+
+if [ "$DIR" != "$LINK" ]; then
+    if [ -d "$LINK/Tweaks" ] && [ ! "$LINK/Tweaks" -ef "$DIR/Tweaks" ]; then
+        cp -RX "$LINK/Tweaks/." "$DIR/Tweaks/" || fail "could not copy the tweaks."
+    fi
+
+    rm -rf "$LINK"
+    ln -s "$DIR" "$LINK" || fail "could not create $LINK."
+fi
+
+for FILE in $FILES; do
+    cp -X "$FILE" "$DIR/$FILE.new" || fail "could not copy $FILE."
+done
+
+rm -rf "$KEXT.new" /Library/Extensions/Vermillion.kext.new 2>/dev/null
+
+if ! cp -RX Vermillion.kext "$KEXT.new" 2>/dev/null; then
+    rm -rf "$KEXT.new" 2>/dev/null
+    KEXT=/Library/Extensions/Vermillion.kext
+    cp -RX Vermillion.kext "$KEXT.new" || fail "could not copy the kext."
+fi
+
+chown -R root:wheel "$KEXT.new"
+chmod -R 0755 "$KEXT.new"
+
+for FILE in $FILES; do
+    mv -f "$DIR/$FILE.new" "$DIR/$FILE" || fail "could not replace $FILE."
+done
+
+chown -R root:wheel "$DIR"
+chmod -R a+rX,go-w "$DIR"
+chmod 0755 "$DIR" "$DIR/loader.dylib" "$DIR/libvrmhook.dylib" "$DIR/vrmctl" "$DIR/uninstall.sh"
+
+rm -rf /System/Library/Extensions/Vermillion.kext /Library/Extensions/Vermillion.kext 2>/dev/null
+mv "$KEXT.new" "$KEXT" || fail "could not replace the kext."
+
+cp -X "$LABEL.plist" "$PLIST" || fail "could not copy $PLIST."
+chown root:wheel "$PLIST"
+chmod 0644 "$PLIST"
+
+kextutil "$KEXT" 2>/dev/null || echo "Vermillion: kext did not load immediately; a reboot may be required."
+
+launchctl load -w "$PLIST" || true
+
+exit 0
